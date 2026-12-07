@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"errors"
 	"os"
 	"strconv"
@@ -14,6 +15,10 @@ type config struct {
 	plaidSecret   string
 	plaidEnv      string // "sandbox" or "production"
 	databaseURL   string // postgres://user:password@host:port/dbname
+
+	// tokenEncryptionKey is the AES-256 key for Plaid access tokens:
+	// exactly 32 bytes, decoded from base64 in TOKEN_ENCRYPTION_KEY.
+	tokenEncryptionKey []byte
 }
 
 // loadConfig reads the environment into a config.
@@ -45,6 +50,14 @@ func loadConfig() (config, error) {
 	}
 	if cfg.databaseURL == "" {
 		errs = append(errs, errors.New("DATABASE_URL is required"))
+	}
+
+	if encodedKey := os.Getenv("TOKEN_ENCRYPTION_KEY"); encodedKey == "" {
+		errs = append(errs, errors.New("TOKEN_ENCRYPTION_KEY is required"))
+	} else if key, err := base64.StdEncoding.DecodeString(encodedKey); err != nil || len(key) != 32 {
+		errs = append(errs, errors.New("TOKEN_ENCRYPTION_KEY must be base64 of exactly 32 bytes (openssl rand -base64 32)"))
+	} else {
+		cfg.tokenEncryptionKey = key
 	}
 
 	switch cfg.plaidEnv {
