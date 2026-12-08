@@ -49,6 +49,26 @@ func (c *Client) CreateSandboxPublicToken(ctx context.Context) (string, error) {
 	return resp.PublicToken, nil
 }
 
+// ownerUserID is Plaid's ID for the person linking banks. The app has one
+// user, so it's a fixed value. Plaid says not to put personal info here.
+const ownerUserID = "luxmoney-owner"
+
+// CreateLinkToken asks Plaid for a short-lived token the app uses to open
+// the Plaid Link UI.
+func (c *Client) CreateLinkToken(ctx context.Context) (string, error) {
+	resp, err := c.sdk.Link.CreateToken(ctx, &plaid.LinkTokenCreateRequest{
+		ClientName:   "LuxMoney",
+		Language:     "en",
+		CountryCodes: []plaid.CountryCode{plaid.CountryCodeUs},
+		User:         &plaid.LinkTokenCreateRequestUser{ClientUserID: ownerUserID},
+		Products:     []plaid.Products{plaid.ProductsTransactions},
+	})
+	if err != nil {
+		return "", fmt.Errorf("create link token: %w", err)
+	}
+	return resp.LinkToken, nil
+}
+
 // Item is one linked bank login. AccessToken is secret and never leaves the backend.
 type Item struct {
 	AccessToken string

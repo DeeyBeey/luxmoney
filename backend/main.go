@@ -38,6 +38,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", handleHealth)
+	mux.Handle("POST /api/link/token/create", handleCreateLinkToken(plaidClient))
 	mux.Handle("POST /api/item/public-token/exchange", handleExchangePublicToken(plaidClient, tokenCipher, db))
 
 	// Sandbox-only shortcut: in production this route doesn't exist at all.
@@ -72,6 +73,20 @@ func handleSandboxPublicToken(plaidClient *plaidapi.Client) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"public_token": token})
+	}
+}
+
+// handleCreateLinkToken returns a handler that gives the app a link token,
+// which it needs to open the Plaid Link UI.
+func handleCreateLinkToken(plaidClient *plaidapi.Client) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		linkToken, err := plaidClient.CreateLinkToken(r.Context())
+		if err != nil {
+			log.Printf("handleCreateLinkToken: %v", err)
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "plaid request failed"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"link_token": linkToken})
 	}
 }
 
