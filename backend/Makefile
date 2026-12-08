@@ -1,8 +1,12 @@
-.PHONY: dev migrate migrate-status migrate-down
+.PHONY: dev watch migrate migrate-status migrate-down
 
 # Run the server with the variables from .env exported.
 dev:
 	set -a; . ./.env; exec go run .
+
+# Like dev, but air rebuilds and restarts the server on every save.
+watch:
+	set -a; . ./.env; exec air
 
 # Apply all pending migrations.
 migrate:

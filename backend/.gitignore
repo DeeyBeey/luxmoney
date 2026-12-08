@@ -4,3 +4,6 @@
 
 # Compiled binary from `go build`
 /backend
+
+# air's build output (hot reload)
+/tmp/
