@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"net/http"
 	"strconv"
 	"time"
 
+	"luxmoney/backend/database"
+	"luxmoney/backend/encryption"
 	"luxmoney/backend/plaidapi"
 )
 
@@ -16,11 +19,26 @@ func main() {
 		log.Fatalf("config:\n%v", err)
 	}
 
+	// Give connecting and migrating 10 seconds before giving up.
+	startupCtx, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelStartup()
+
+	db, err := database.New(startupCtx, cfg.databaseURL)
+	if err != nil {
+		log.Fatalf("database: %v", err)
+	}
+	defer db.Close()
+
+	tokenCipher, err := encryption.New(cfg.tokenEncryptionKey)
+	if err != nil {
+		log.Fatalf("encryption: %v", err)
+	}
+
 	plaidClient := plaidapi.New(cfg.plaidClientID, cfg.plaidSecret, cfg.plaidEnv)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", handleHealth)
-	mux.Handle("POST /api/item/public-token/exchange", handleExchangePublicToken(plaidClient))
+	mux.Handle("POST /api/item/public-token/exchange", handleExchangePublicToken(plaidClient, tokenCipher, db))
 
 	// Sandbox-only shortcut: in production this route doesn't exist at all.
 	if cfg.plaidEnv == "sandbox" {
@@ -58,8 +76,9 @@ func handleSandboxPublicToken(plaidClient *plaidapi.Client) http.HandlerFunc {
 }
 
 // handleExchangePublicToken returns a handler that trades the app's public
-// token for an access token. The access token is never sent back.
-func handleExchangePublicToken(plaidClient *plaidapi.Client) http.HandlerFunc {
+// token for an access token, then stores the access token encrypted. The
+// access token is never sent back.
+func handleExchangePublicToken(plaidClient *plaidapi.Client, tokenCipher *encryption.Cipher, db *database.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			PublicToken string `json:"public_token"`
@@ -76,7 +95,20 @@ func handleExchangePublicToken(plaidClient *plaidapi.Client) http.HandlerFunc {
 			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "plaid request failed"})
 			return
 		}
-		// TODO: store item.AccessToken. Until storage exists, it's dropped here.
+
+		encryptedAccessToken, err := tokenCipher.Encrypt(item.AccessToken)
+		if err != nil {
+			log.Printf("handleExchangePublicToken: encrypt: %v", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save item"})
+			return
+		}
+
+		if err := db.SavePlaidItem(r.Context(), item.ItemID, encryptedAccessToken); err != nil {
+			log.Printf("handleExchangePublicToken: %v", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save item"})
+			return
+		}
+
 		writeJSON(w, http.StatusOK, map[string]string{"item_id": item.ItemID})
 	}
 }
