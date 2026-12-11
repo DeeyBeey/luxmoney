@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	plaid "github.com/plaid/plaid-go/v51"
@@ -87,16 +88,62 @@ func (c *Client) ExchangePublicToken(ctx context.Context, publicToken string) (I
 	return Item{AccessToken: resp.AccessToken, ItemID: resp.ItemID}, nil
 }
 
+// Account is one account inside an Item, with only the fields we keep.
+// Money is a string like "23631.9805" so no float leaves this package.
+type Account struct {
+	AccountID        string
+	Name             string
+	Mask             *string
+	Type             string
+	Subtype          *string
+	CurrentBalance   *string
+	AvailableBalance *string
+	CreditLimit      *string
+	APY              *string // percent: "1.85" means 1.85%
+	Currency         *string
+}
+
 // GetAccounts lists the accounts in an Item, with the balances Plaid last
 // cached (not a live refresh: that's GetBalance, which Plaid bills per call).
-func (c *Client) GetAccounts(ctx context.Context, accessToken string) ([]*plaid.AccountBase, error) {
+func (c *Client) GetAccounts(ctx context.Context, accessToken string) ([]Account, error) {
 	resp, err := c.sdk.Accounts.Get(ctx, &plaid.AccountsGetRequest{
 		AccessToken: accessToken,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("get accounts: %w", err)
 	}
-	return resp.Accounts, nil
+
+	accounts := make([]Account, 0, len(resp.Accounts))
+	for _, plaidAccount := range resp.Accounts {
+		account := Account{
+			AccountID: plaidAccount.AccountID,
+			Name:      plaidAccount.Name,
+			Mask:      plaidAccount.Mask,
+			Type:      string(plaidAccount.Type),
+			APY:       numberToString(plaidAccount.Apy),
+		}
+		if plaidAccount.Subtype != nil {
+			account.Subtype = new(string(*plaidAccount.Subtype))
+		}
+		if balances := plaidAccount.Balances; balances != nil {
+			account.CurrentBalance = numberToString(balances.Current)
+			account.AvailableBalance = numberToString(balances.Available)
+			account.CreditLimit = numberToString(balances.Limit)
+			account.Currency = balances.IsoCurrencyCode
+		}
+		accounts = append(accounts, account)
+	}
+	return accounts, nil
+}
+
+// numberToString turns one of Plaid's numbers into an exact string, keeping
+// nil as nil. 'f' with precision -1 gives the shortest string that reads
+// back as the same number, so 23631.9805 stays "23631.9805".
+func numberToString(number *float64) *string {
+	if number == nil {
+		return nil
+	}
+	return new(strconv.FormatFloat(*number, 'f', -1, 64))
 }
 
 // baseURL maps PLAID_ENV to Plaid's API host.

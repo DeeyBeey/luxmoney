@@ -51,6 +51,12 @@ func (s *server) handleExchangePublicToken(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// The bank is connected once the item is saved. A failed account sync
+	// doesn't undo that: it's logged, and the accounts can be synced again.
+	if err := s.syncAccounts(r.Context(), item.ItemID, item.AccessToken); err != nil {
+		log.Printf("handleExchangePublicToken: %v", err)
+	}
+
 	writeJSON(w, http.StatusOK, map[string]string{"item_id": item.ItemID})
 }
 
