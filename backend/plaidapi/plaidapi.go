@@ -87,6 +87,18 @@ func (c *Client) ExchangePublicToken(ctx context.Context, publicToken string) (I
 	return Item{AccessToken: resp.AccessToken, ItemID: resp.ItemID}, nil
 }
 
+// GetAccounts lists the accounts in an Item, with the balances Plaid last
+// cached (not a live refresh: that's GetBalance, which Plaid bills per call).
+func (c *Client) GetAccounts(ctx context.Context, accessToken string) ([]*plaid.AccountBase, error) {
+	resp, err := c.sdk.Accounts.Get(ctx, &plaid.AccountsGetRequest{
+		AccessToken: accessToken,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("get accounts: %w", err)
+	}
+	return resp.Accounts, nil
+}
+
 // baseURL maps PLAID_ENV to Plaid's API host.
 // loadConfig already rejected anything other than these two values.
 func baseURL(env string) string {
