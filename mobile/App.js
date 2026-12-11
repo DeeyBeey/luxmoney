@@ -23,8 +23,24 @@ export default function App() {
       setStatus('opening Plaid Link...');
       const linkSession = await createPlaidLinkSession({
         token: linkToken,
-        onSuccess: (success) => {
-          setStatus(`linked! public token: ${success.publicToken.slice(0, 25)}...`);
+        // Runs later, after the user finishes Link, so the outer try/catch
+        // can't see its errors: it needs its own.
+        onSuccess: async (success) => {
+          setStatus('saving bank...');
+          try {
+            const exchangeResponse = await fetch(`${backendUrl}/api/item/public-token/exchange`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ public_token: success.publicToken }),
+            });
+            if (!exchangeResponse.ok) {
+              setStatus(`save failed: ${exchangeResponse.status}`);
+              return;
+            }
+            setStatus('bank connected!');
+          } catch (error) {
+            setStatus(`save failed: ${error.message}`);
+          }
         },
         onExit: (exit) => {
           setStatus(exit.error ? `Link error: ${exit.error.errorMessage}` : 'Link closed');
