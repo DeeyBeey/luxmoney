@@ -11,17 +11,17 @@ import (
 // "23631.9805") so it reaches Postgres' NUMERIC exactly; do math in SQL, not
 // Go. Pointer fields are nullable: nil is stored as NULL.
 type Account struct {
-	AccountID        string
-	ItemID           string
-	Name             string
-	Mask             *string
-	Type             string
-	Subtype          *string
-	CurrentBalance   *string
-	AvailableBalance *string
-	CreditLimit      *string
-	APY              *string
-	Currency         *string
+	AccountID        string  `json:"account_id"`
+	ItemID           string  `json:"item_id"`
+	Name             string  `json:"name"`
+	Mask             *string `json:"mask"`
+	Type             string  `json:"type"`
+	Subtype          *string `json:"subtype"`
+	CurrentBalance   *string `json:"current_balance"`
+	AvailableBalance *string `json:"available_balance"`
+	CreditLimit      *string `json:"credit_limit"`
+	APY              *string `json:"apy"`
+	Currency         *string `json:"currency"`
 }
 
 // UpsertAccounts saves accounts: new ones are inserted, existing ones (same
@@ -57,4 +57,38 @@ func (db *DB) UpsertAccounts(ctx context.Context, accounts []Account) error {
 		}
 		return nil
 	})
+}
+
+// ListAccounts returns an Item's saved accounts, ordered by name. An Item with
+// no accounts gives an empty list, not an error.
+func (db *DB) ListAccounts(ctx context.Context, itemID string) ([]Account, error) {
+	rows, err := db.pool.Query(ctx, `
+		SELECT account_id, item_id, name, mask, type, subtype,
+		       current_balance::text, available_balance::text, credit_limit::text, apy::text, currency
+		FROM account
+		WHERE item_id = $1
+		ORDER BY name`,
+		itemID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("select accounts: %w", err)
+	}
+	defer rows.Close()
+
+	accounts := []Account{}
+	for rows.Next() {
+		var account Account
+		err := rows.Scan(
+			&account.AccountID, &account.ItemID, &account.Name, &account.Mask, &account.Type, &account.Subtype,
+			&account.CurrentBalance, &account.AvailableBalance, &account.CreditLimit, &account.APY, &account.Currency,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("scan account: %w", err)
+		}
+		accounts = append(accounts, account)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read accounts: %w", err)
+	}
+	return accounts, nil
 }
